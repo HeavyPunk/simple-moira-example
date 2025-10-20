@@ -1,0 +1,84 @@
+services:
+  redis:
+    image: redis:alpine
+    volumes:
+      - data:/data    
+
+  checker:
+    image: moira/checker
+    networks:
+      - default
+    volumes:
+      - ./checker.config.yml:/etc/moira/checker.yml
+    depends_on:
+      - redis
+    links:
+      - redis:localhost
+
+  notifier:
+    image: moira/notifier
+    volumes:
+      - ./notifier.config.yml:/etc/moira/notifier.yml
+    depends_on:
+      - redis
+      - checker
+    links:
+      - redis:localhost
+
+  api:
+    image: moira/api
+    volumes:
+      - ./api.config.yml:/etc/moira/api.yml
+    depends_on:
+      - redis
+      - checker
+    links:
+      - redis:localhost
+    networks:
+      - default
+      - balancer
+
+  web:
+    image: moira/web2
+    networks:
+      - balancer
+
+  balancer:
+    image: nginx:alpine
+    ports:
+      - "8080:8083"
+    depends_on:
+      - web
+      - api
+    networks:
+      - balancer
+    volumes:
+      - ./docker-compose.nginx.conf:/etc/nginx/conf.d/moira.conf
+
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+    networks:
+      - default
+
+  metric-spawner:
+    build:
+      dockerfile: Dockerfile
+      context: ./metric-spawner
+    ports:
+      - "8000:8000"
+
+  alert-receiver:
+    build:
+      dockerfile: Dockerfile
+      context: ./alert-receiver
+
+networks:
+  balancer:
+  
+volumes:
+  data:
